@@ -1,0 +1,317 @@
+#the final copy of both teams' work
+# PART 1 -- FINDING MATCHING RECIPES BASED ON USER INGREDIENTS
+import requests
+import json
+from library import store_id, item_prices, address, store_name, product_list
+
+def get_full_ingredients(meal_id):
+    url = f"https://www.themealdb.com/api/json/v1/1/lookup.php?i={meal_id}"
+    response = requests.get(url)
+    data = response.json()
+    meal = data["meals"][0]
+
+    ingredients = []
+    for i in range(1, 21):
+        ingredient = meal.get(f"strIngredient{i}")
+        if ingredient and ingredient.strip():
+            ingredients.append(ingredient.strip().lower())
+    return ingredients
+
+def find_match(user_ingredients, processed_recipes, user_allergens):
+    matching_recipes = []
+
+    for recipe in processed_recipes:
+        recipe_ingredients = recipe["ingredients"]
+
+        if any(allergen in recipe_ingredients for allergen in user_allergens):
+            continue  # skip recipes with allergens
+
+        matches = set(user_ingredients) & set(recipe_ingredients)
+        if matches:
+            missing = set(recipe_ingredients) - matches
+            matching_recipes.append({
+                "name": recipe["name"],
+                "matches": list(matches),
+                "missing": list(missing),
+                "match_count": len(matches)
+            })
+
+    #Sorts list of matching recipes so that recipes with the most matching ingredients come first
+    for i in range(len(matching_recipes)):
+        for j in range(i + 1, len(matching_recipes)):
+            if matching_recipes[j]["match_count"] > matching_recipes[i]["match_count"]:
+                matching_recipes[i], matching_recipes[j] = matching_recipes[j], matching_recipes[i]
+    return matching_recipes
+
+
+#TEAM 2 FUNCTIONS
+#the price calculator function, which calculates the total price of items within individual stores
+def price_calculator(shopping_items):
+    not_found = []
+    # tells user if an item on their shopping list in not in the dataset
+    for item in shopping_items:
+        if item not in product_list:
+            not_found.append(item)
+            print(f'The product "{item}" is not found in our dataset.')
+
+    if len(not_found) == len(shopping_items):
+        print(f'\nNone of these products found in our dataset.\n')
+        return 1
+
+    else: #iterate through the shopping_items
+        for store_id, products in item_prices.items():
+            price_total = 0
+            errors = []
+
+            #find match between shopping_items and the dictionary we have with the products
+            #iterate through the prices for each item that matches and then add them all up FOR EACH STORE
+            for product in set(shopping_items) & set(products.keys()):
+                try:
+                    price_total += float(products[product].strip()) #(products[product]) gives the price for the specific item
+                    item_prices[store_id].update({"total price": price_total})
+                except ValueError:
+                    #tells us that the product isn't at the store
+                    errors.append(f"No {product} at {store_name[store_id]["name"]}")
+
+            print(f"\nTotal Cost at {store_name[store_id]["name"]}: ${price_total:.2f}")
+
+            for error in errors:
+                print(error)
+
+#function to get the store address
+def get_address(store_id):
+    store_address = address[store_id]["store address"].strip() + ", " + address[store_id]["borough"] + ", " + str(address[store_id]["zipcode"])
+    return store_address
+
+#function that lists out all addresses of the stores of a specific brand
+def store_chooser(two_stores):
+    store1_name = two_stores[0].strip()
+    store2_name = two_stores[1].strip()
+
+    valid_names = [info["name"] for info in store_name.values()]
+    if store1_name not in valid_names or store2_name not in valid_names:
+        return None
+
+    #all addresses of the first store brand in New York
+    print('\nADDRESSES IN NEW YORK:')
+    store1_list = []
+    for store_id, info in store_name.items():
+        if info["name"] == store1_name:
+            store_address = get_address(store_id)
+            store1_list.append(store_id)
+            print(f'Store {store_id}: {store1_name}     Address: {store_address}')
+        else:
+            continue
+
+    #prompts user for the ID of the specific store
+    while True:
+        try:
+            store1_id = int(input(f'\nPlease type the id of the {store1_name} you would like to choose: '))
+            if store1_id not in store1_list:
+                print("Invalid ID. Please retry.")
+                continue
+            break
+        except ValueError:
+            print("Invalid ID. Please retry.")
+
+    #all addresses of the second store brand in New York
+    print('\nADDRESSES IN NEW YORK:')
+    store2_list = []
+    for store_id, info in store_name.items():
+        if info["name"] == store2_name:
+            store_address = get_address(store_id)
+            store2_list.append(store_id)
+            print(f'Store {store_id}: {store2_name}     Address: {store_address}')
+        else:
+            continue
+
+    #prompts user for the ID of the specific store
+    while True:
+        try:
+            store2_id = int(input(f'\nPlease type the id of the {store2_name} you would like to choose: '))
+            if store2_id not in store2_list:
+                print("Invalid ID. Please retry.")
+                continue
+            break
+        except ValueError:
+            print("Invalid ID. Please retry.")
+
+    return (store1_id, store2_id)
+
+#ask user for two stores, then compare the prices of the two stores
+def price_comparison(shopping_items, stores):
+    store1_id = stores[0]
+    store2_id = stores[1]
+    matches = set(shopping_items) & set(item_prices[store1_id]) & set(item_prices[store2_id])
+    #products in store1 and products in store2
+
+    #compares the prices of each product
+    for product in matches:
+        try:
+            store1_price = float(item_prices[store1_id][f'{product}'])
+            store2_price = float(item_prices[store2_id][f'{product}'])
+        except ValueError:
+            continue
+        product = product[0].upper() + product[1:]
+        if store2_price > store1_price:
+            print(f'\n{product} is cheaper at {store_name[store1_id]["name"]}. Price: ${store1_price}')
+        else:
+            print(f'\n{product} is cheaper at {store_name[store2_id]["name"]}. Price: ${store2_price}')
+
+    #checks if an item is only at the first store
+    only_store1 = set(shopping_items) & set(item_prices[store1_id])
+    for product in only_store1:
+        if item_prices[store2_id][f'{product}'] == '':
+            store1_price = float(item_prices[store1_id][f'{product}'])
+            product = product[0].upper() + product[1:]
+            store_address = get_address(store1_id)
+            print(f'{product} is ${store1_price} at {store_name[store1_id]["name"]}. ({product} not found at {store_name[store2_id]["name"]})\n')
+            print(f'\nBased on the availibility of all items you are looking for, we recommend {store_name[store1_id]["name"]}. The address is {store_address}')
+
+    #checks if an item is only at the second store
+    only_store2 = set(shopping_items) & set(item_prices[store2_id])
+    for product in only_store2:
+        if item_prices[store1_id][f'{product}'] == '':
+            store2_price = float(item_prices[store2_id][f'{product}'])
+            product = product[0].upper() + product[1:]
+            store_address = get_address(store2_id)
+            print(f'\n{product} is ${store2_price} at {store_name[store2_id]["name"]}. ({product} not found at {store_name[store1_id]["name"]})')
+            print(f'\nBased on the availibility of all items you are looking for, we recommend shopping at {store_name[store2_id]["name"]}. The address is {store_address}')
+
+    #prints the total price of the two stores and recommends the cheaper store
+    if item_prices[store1_id]["total price"] > item_prices[store2_id]["total price"]:
+        store_address = get_address(store2_id)
+        print(f'\nBased on the total price of the purchase, we recommend shopping at {store_name[store2_id]["name"]}. The address is {store_address}')
+    else:
+        store_address = get_address(store1_id)
+        print(f'\nBased on the total price of the purchase, we recommend shopping at {store_name[store1_id]["name"]}. The address is {store_address}')
+
+# === MAIN EXECUTION === #
+def main():
+
+#TEAM 1 RECIPE FINDER CODE
+# Step 1: Get user input
+    print('===Welcome to Recipe Finder!===')
+    user_input = input("Enter ingredients you have (comma-separated): ")
+    user_ingredients = [item.strip().lower() for item in user_input.split(",") if item.strip()]
+    if not user_ingredients:
+        print("No valid ingredients entered.")
+        exit()
+
+    user_allergens = input("Enter allergens to avoid (comma-separated; if none, press Enter): ")
+    itemized_allergens = [item.strip().lower() for item in user_allergens.split(",") if item.strip()]
+
+    # Step 2: Query API individually for each ingredient
+    seen_meal_ids = set()
+    processed_recipes = []
+
+    for ingredient in user_ingredients:
+        search_url = f"https://www.themealdb.com/api/json/v1/1/filter.php?i={ingredient}"
+        response = requests.get(search_url)
+        data = response.json()
+        meals = data.get("meals", [])
+
+        for meal in meals:
+            meal_id = meal["idMeal"]
+            if meal_id not in seen_meal_ids:
+                seen_meal_ids.add(meal_id)
+                ingredients = get_full_ingredients(meal_id)
+                processed_recipes.append({
+                    "name": meal["strMeal"],
+                    "ingredients": ingredients
+                })
+
+    # Step 3: Find matches
+    matching_recipes = find_match(user_ingredients, processed_recipes, itemized_allergens)
+
+    # Step 4: Display results
+    if matching_recipes:
+        print("\nRecipes you can start making based on what you have (allergens excluded):")
+
+        # Step 4A: Group recipes by their matched ingredients
+        grouped = []  # list of dicts: { "matches": [...], "recipes": [...] }
+
+        for recipe in matching_recipes:
+            found_group = False
+            for group in grouped:
+                if sorted(group["matches"]) == sorted(recipe["matches"]):
+                    group["recipes"].append(recipe)
+                    found_group = True
+                    break
+            if not found_group:
+                grouped.append({
+                    "matches": recipe["matches"],
+                    "recipes": [recipe]
+                })
+
+        # Step 4B: Sort the groups by how many matches (descending)
+        for i in range(len(grouped)):
+            for j in range(i + 1, len(grouped)):
+                if len(grouped[j]["matches"]) > len(grouped[i]["matches"]):
+                    grouped[i], grouped[j] = grouped[j], grouped[i]
+
+        # Step 4C: Print the grouped recipes with numbering
+        recipe_list_flat = []  # Flattened list of recipes for selection
+        count = 1
+        for group in grouped:
+            print("\nMatches: " + ", ".join(group["matches"]))
+            for recipe in group["recipes"]:
+                print(f"{count}. {recipe['name']}")
+                recipe_list_flat.append(recipe)
+                count += 1
+
+        # Step 4D: Let user choose a recipe
+        while True:
+            try:
+                choice = int(input("\nEnter the number of the recipe you'd like more detail on: "))
+                if 1 <= choice <= len(recipe_list_flat):
+                    selected = recipe_list_flat[choice - 1]
+                    print(f"\n=== {selected['name']} ===")
+                    print("Ingredients you have: " + ", ".join(selected["matches"]))
+                    print("Ingredients you need: " + ", ".join(selected["missing"]))
+                    break
+                else:
+                    print("Please choose a valid number from the list.")
+            except ValueError:
+                print("Invalid input. Please enter a number.")
+    else:
+        print("\nNo recipes found that match your ingredients and avoid listed allergens.")
+
+#TEAM 2 SUPERMARKET MATCHER CODE
+    print("\n===Welcome to the Supermarket Matcher!===")
+
+    #Step 1: Ask user what ingredients they need to buy
+    while True:
+        shopping_list = input("What ingredients do you need to buy? Separate each item using commas: ")
+        shopping_items = [item.strip().lower() for item in shopping_list.split(",")]
+
+        #if the price_calculator function doesn't return an error
+        if price_calculator(shopping_items) != 1:
+            break
+
+    #Step 2: Ask user if they'd like to compare the prices of two store brands
+    comparison = input("\nWould you like to compare two store brands' prices? If so, type 'y': ")
+    comparison = comparison.lower()
+
+    #Step 3: If the y say yes, prompt user for the two store brands
+    if comparison == 'y':
+        while True:
+            two_stores_input = input("\nPlease list the two store brands you'd like to compare, separated by commas (case-sensitive): ")
+            two_stores = [store.strip() for store in two_stores_input.split(',')]
+
+            #error message for not entering exactly two stores
+            if len(two_stores) != 2:
+                print("Please enter exactly 2 stores.")
+                continue
+
+            stores = store_chooser(two_stores)
+            #Step 4: compares the prices of the two stores based on the shopping list
+            if stores is not None:
+                price_comparison(shopping_items, stores)
+                break
+            else:
+                print("Invalid store selection. Cannot compare prices.")
+                continue
+
+if __name__ == "__main__":
+    main()
